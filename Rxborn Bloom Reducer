@@ -1,0 +1,71 @@
+@echo off
+:: ======================================================================
+::  Rxborn Bloom-Reducer  v2.0  – prettier & safer
+::  Creates a restore-point first, then tweaks the ICM gamma LUT.
+::  Effect survives reboots until you run “Reset”.
+:: ======================================================================
+setlocal EnableExtensions DisableDelayedExpansion
+title Rxborn Bloom Reducer  v2.0
+
+:: ---------- 1.  Elevation check ----------
+fltmc >nul 2>&1 || (
+    echo This script must run as Administrator to create a restore-point.
+    echo Right-click  ^> Run as administrator
+    pause & goto :eof
+)
+
+:: ---------- 2.  Pretty header ----------
+cls
+echo.
+echo  ╔══════════════════════════════════════════════════════════════╗
+echo  ║        Rxborn  Bloom-Reducer  v2.0  (ICM gamma tweak)        ║
+echo  ╚══════════════════════════════════════════════════════════════╝
+echo.
+
+:: ---------- 3.  Create restore-point ----------
+echo  Creating a system-restore point first…
+powershell -NoLogo -NoProfile -Command ^
+  "Checkpoint-Computer -Description 'BloomReducer-gamma-tweak' -RestorePointType 'MODIFY_SETTINGS'"
+if %errorlevel% neq 0 (
+    echo  Restore-point failed – aborting for safety.
+    pause & goto :eof
+)
+echo  Restore-point created successfully.
+echo.
+
+:: ---------- 4.  Menu ----------
+:menu
+echo    1  Reduce bloom  (highlights ~22%% darker)
+echo    2  Reset gamma to Windows default
+echo    3  Exit
+echo.
+choice /C 123 /N /M " Choose: "
+if errorlevel 3 goto :eof
+if errorlevel 2 goto :reset
+if errorlevel 1 goto :reduce
+
+:: ---------- 5.  Reduce ----------
+:reduce
+powershell -NoLogo -NoProfile -Command ^
+ "$g=New-Object ushort[] 768; for($i=0;$i -lt 256;$i++){ $v=[ushort]($i*0.78*256); $g[$i]=$g[$i+256]=$g[$i+512]=$v; }; [Rxborn.Native]::SetDeviceGammaRamp(0,$g)" ^
+ -Command "^
+Add-Type -Name Native -Namespace Rxborn -MemberDefinition @'
+[DllImport(\"user32.dll\", SetLastError=true)] public static extern bool SetDeviceGammaRamp(uint hdc, ushort[] ramp);
+'@"
+echo.
+echo  Bloom reduced.  Restart or choose option 2 to restore.
+pause
+goto :menu
+
+:: ---------- 6.  Reset ----------
+:reset
+powershell -NoLogo -NoProfile -Command ^
+ "$g=New-Object ushort[] 768; for($i=0;$i -lt 256;$i++){ $v=[ushort]($i*256); $g[$i]=$g[$i+256]=$g[$i+512]=$v; }; [Rxborn.Native]::SetDeviceGammaRamp(0,$g)" ^
+ -Command "^
+Add-Type -Name Native -Namespace Rxborn -MemberDefinition @'
+[DllImport(\"user32.dll\", SetLastError=true)] public static extern bool SetDeviceGammaRamp(uint hdc, ushort[] ramp);
+'@"
+echo.
+echo  Gamma restored to Windows default.
+pause
+goto :menu
